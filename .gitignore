@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+data/
+uploads/
+dataset.npz
+hand_landmarker.task
+sign_model.keras
+labels.json
+*.png
