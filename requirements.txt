@@ -1,0 +1,6 @@
+mediapipe
+opencv-python
+flask
+numpy
+# tensorflow: install the exact version printed by the Colab notebook, e.g.
+# pip install tensorflow==2.19.0

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sauti ya Mikono</title>
+<style>
+  /* System fonts only, so the demo works with no internet at the congress. */
+  :root {
+    --bg: #EAF0EC; --surface: #FFFFFF; --ink: #16272A; --muted: #56696A;
+    --teal: #0F7B6C; --teal-ink: #FFFFFF; --gold: #F2B33D; --line: #CCD8D2;
+    --video-bg: #1F262B;
+    --display: "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif;
+    --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #102120; --surface: #17302E; --ink: #E4EEEA; --muted: #9DB3AE;
+      --teal: #3FBFA9; --teal-ink: #08201D; --line: #2A4643; --video-bg: #0A1413;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--body); font-size: 17px; line-height: 1.5;
+  }
+  header {
+    display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+    padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 0;
+  }
+  header h1 {
+    font-family: var(--display); font-weight: 600; font-stretch: 87.5%;
+    font-size: 1.6rem; margin: 0; letter-spacing: 0.01em;
+  }
+  header p { margin: 0; color: var(--muted); }
+
+  main {
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+    gap: clamp(1rem, 2.5vw, 2rem); padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 2rem;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .stage { min-width: 0; }
+  .video {
+    background: var(--video-bg); border-radius: 14px; overflow: hidden;
+    aspect-ratio: 16 / 9; display: grid; place-items: center;
+  }
+  .video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; align-items: center; }
+  button, .file-btn {
+    font: inherit; font-size: 0.95rem; font-weight: 600; cursor: pointer;
+    padding: 0.6rem 1.1rem; border-radius: 999px; border: 1.5px solid var(--teal);
+    background: transparent; color: var(--teal);
+  }
+  button.primary { background: var(--teal); color: var(--teal-ink); }
+  button:hover, .file-btn:hover { filter: brightness(1.08); }
+  button:focus-visible, .file-btn:focus-within, input:focus-visible + span {
+    outline: 3px solid var(--gold); outline-offset: 2px;
+  }
+  .file-btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .voice { display: inline-flex; gap: 0.45rem; align-items: center; margin-left: auto; color: var(--muted); }
+  .voice input { width: 1.1rem; height: 1.1rem; accent-color: var(--teal); }
+  .status { color: var(--muted); margin: 0.75rem 0 0; min-height: 1.5em; }
+
+  .panel {
+    background: var(--surface); border-radius: 14px; border: 1px solid var(--line);
+    padding: clamp(1.25rem, 2.5vw, 2rem); display: flex; flex-direction: column; min-height: 100%;
+  }
+  .word {
+    font-family: var(--display); font-weight: 700; font-stretch: 87.5%;
+    font-size: clamp(3.5rem, 7.5vw, 6.5rem); line-height: 1; margin: 0;
+    overflow-wrap: anywhere; min-height: 1em;
+  }
+  .word.empty { color: var(--line); }
+  .word.pop { animation: pop 380ms ease-out; }
+  @keyframes pop { from { transform: scale(0.92); opacity: 0.3; } to { transform: none; opacity: 1; } }
+
+  .seeing { margin-top: 1.5rem; color: var(--muted); font-size: 0.95rem; }
+  .meter { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 0.4rem; }
+  .meter div { height: 100%; width: 0; background: var(--gold); transition: width 150ms linear; }
+
+  .transcript {
+    margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line);
+    font-size: 1.35rem; line-height: 1.45; flex: 1; max-width: 60ch;
+  }
+  .transcript:empty::before { content: "Recognised words will build up here."; color: var(--muted); font-size: 1rem; }
+  .signs { margin-top: 1.5rem; color: var(--muted); font-size: 0.9rem; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .word.pop { animation: none; } .meter div { transition: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sauti ya Mikono</h1>
+  <p>Kenyan Sign Language to speech</p>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="video"><img src="/stream" alt="Camera or video with tracked hands"></div>
+    <div class="controls">
+      <button class="primary" id="cam">Start camera</button>
+      <label class="file-btn">Play a video<input type="file" id="file" accept="video/*"></label>
+      <button id="stop">Stop</button>
+      <button id="clear">Clear words</button>
+      <label class="voice"><input type="checkbox" id="speak" checked><span>Speak words aloud</span></label>
+    </div>
+    <p class="status" id="status" aria-live="polite"></p>
+  </section>
+
+  <section class="panel" aria-label="Interpretation">
+    <p class="word empty" id="word" aria-live="assertive">…</p>
+    <div class="seeing">
+      <span id="seeing">Waiting for hands</span>
+      <div class="meter"><div id="meter"></div></div>
+    </div>
+    <div class="transcript" id="transcript"></div>
+    <p class="signs">Signs it knows: {{ signs | map('replace', '_', ' ') | join(', ') }}</p>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const pretty = label => label.replace(/_/g, " ");
+let since = 0;
+let voice = null;
+
+function pickVoice() {
+  const voices = speechSynthesis.getVoices();
+  voice = voices.find(v => v.lang === "en-KE") || voices.find(v => v.lang === "en-GB")
+       || voices.find(v => v.lang.startsWith("en")) || null;
+}
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+function speak(text) {
+  if (!$("speak").checked || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  if (voice) u.voice = voice;
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+
+function showWord(text) {
+  const el = $("word");
+  el.textContent = text;
+  el.classList.remove("empty", "pop");
+  void el.offsetWidth;             // restart the animation
+  el.classList.add("pop");
+  const t = $("transcript");
+  t.textContent = (t.textContent ? t.textContent + " " : "") + text;
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", body });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) $("status").textContent = data.error || "Something went wrong.";
+}
+
+$("cam").onclick = () => { window.speechSynthesis?.cancel(); post("/api/camera"); };
+$("stop").onclick = () => post("/api/stop");
+$("clear").onclick = () => {
+  post("/api/clear");
+  $("transcript").textContent = "";
+  $("word").textContent = "…"; $("word").classList.add("empty");
+};
+$("file").onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append("video", f);
+  $("status").textContent = "Loading " + f.name + "…";
+  post("/api/video", fd);
+  e.target.value = "";
+};
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state?since=" + since)).json();
+    for (const w of s.words) {
+      since = Math.max(since, w.id);
+      const text = pretty(w.text);
+      showWord(text);
+      speak(text);
+    }
+    if (s.message) $("status").textContent = s.message;
+    if (s.top && s.top.label !== "_idle") {
+      $("seeing").textContent = `Seeing ${pretty(s.top.label)}, ${Math.round(s.top.conf * 100)}% sure`;
+      $("meter").style.width = (s.top.conf * 100) + "%";
+    } else {
+      $("seeing").textContent = s.mode === "idle" ? "Waiting for hands" : "No sign yet";
+      $("meter").style.width = "0";
+    }
+  } catch (e) {
+    $("status").textContent = "Lost contact with the app. Is python app.py still running?";
+  }
+  setTimeout(poll, 250);
+}
+poll();
+</script>
+</body>
+</html>
