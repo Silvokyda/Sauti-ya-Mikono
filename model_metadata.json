@@ -1,0 +1,315 @@
+{
+  "feature_version": "hands-132-v2",
+  "sequence_length": 30,
+  "features_per_frame": 132,
+  "feature_layout": "Left hand 66 then Right hand 66; wrist-relative size-normalised landmarks, wrist x/y, presence flag",
+  "vocabulary": [
+    "Apple",
+    "Colour",
+    "Friend",
+    "Gift",
+    "Market",
+    "Monday",
+    "Teach",
+    "Ugali",
+    "_unknown"
+  ],
+  "idle_label": "_idle",
+  "tensorflow_version": "2.21.0",
+  "architecture": "Keras LSTM(64, return_sequences), LSTM(64), Dense(64), softmax",
+  "source_manifest": "Kaggle run manifest: data/imported/manifest.csv (not bundled)",
+  "dataset_provenance": {
+    "source_datasets": [
+      "eKitabu Kenyan Sign Language Videos"
+    ],
+    "source_dataset": "eKitabu Kenyan Sign Language Videos",
+    "source_url": "https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos",
+    "license": "Kaggle dataset page lists CC BY-NC 4.0. Its bundled README says CC0, which conflicts; this workflow follows the Kaggle license field and does not redistribute source clips.",
+    "selected_signs": [
+      "Apple",
+      "Colour",
+      "Friend",
+      "Gift",
+      "Market",
+      "Monday",
+      "Teach",
+      "Ugali"
+    ],
+    "imported_counts": {
+      "Apple": 25,
+      "Colour": 30,
+      "Friend": 30,
+      "Gift": 25,
+      "Market": 30,
+      "Monday": 26,
+      "Teach": 25,
+      "Ugali": 60,
+      "Picture": 25,
+      "Tomatoes": 30,
+      "Sweater": 30,
+      "No_9": 15,
+      "No_17": 15
+    },
+    "official_splits_preserved": [
+      "test",
+      "train",
+      "val"
+    ],
+    "dataset_version": 2,
+    "supported_signs": [
+      "Apple",
+      "Colour",
+      "Friend",
+      "Gift",
+      "Market",
+      "Monday",
+      "Teach",
+      "Ugali"
+    ],
+    "unknown_training_signs_mapped_to_unknown": [
+      "Picture",
+      "Tomatoes",
+      "Sweater"
+    ],
+    "class_held_out_unknown_evaluation_signs": [
+      "No_9",
+      "No_17"
+    ],
+    "extracted_counts": {
+      "Apple": {
+        "samples": 25,
+        "signers": 5,
+        "splits": {
+          "train": 0,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.6011531949043274
+      },
+      "Colour": {
+        "samples": 30,
+        "signers": 6,
+        "splits": {
+          "train": 5,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.7097388505935669
+      },
+      "Friend": {
+        "samples": 30,
+        "signers": 6,
+        "splits": {
+          "train": 5,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.7288547158241272
+      },
+      "Gift": {
+        "samples": 25,
+        "signers": 5,
+        "splits": {
+          "train": 0,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.6412445902824402
+      },
+      "Market": {
+        "samples": 30,
+        "signers": 6,
+        "splits": {
+          "train": 5,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.7351337671279907
+      },
+      "Monday": {
+        "samples": 26,
+        "signers": 6,
+        "splits": {
+          "train": 1,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.6624554991722107
+      },
+      "Teach": {
+        "samples": 25,
+        "signers": 5,
+        "splits": {
+          "train": 0,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.686930239200592
+      },
+      "Ugali": {
+        "samples": 60,
+        "signers": 15,
+        "splits": {
+          "train": 40,
+          "val": 8,
+          "validation": 0,
+          "test": 12
+        },
+        "mean_hand_present_frames": 0.8697254061698914
+      },
+      "Picture": {
+        "samples": 25,
+        "signers": 5,
+        "splits": {
+          "train": 0,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.6408545970916748
+      },
+      "Tomatoes": {
+        "samples": 30,
+        "signers": 6,
+        "splits": {
+          "train": 5,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.71244877576828
+      },
+      "Sweater": {
+        "samples": 30,
+        "signers": 6,
+        "splits": {
+          "train": 5,
+          "val": 10,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.7097360491752625
+      },
+      "No_9": {
+        "samples": 15,
+        "signers": 3,
+        "splits": {
+          "train": 0,
+          "val": 0,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.7729290723800659
+      },
+      "No_17": {
+        "samples": 15,
+        "signers": 3,
+        "splits": {
+          "train": 0,
+          "val": 0,
+          "validation": 0,
+          "test": 15
+        },
+        "mean_hand_present_frames": 0.7865322232246399
+      }
+    },
+    "idle_examples": "none in source dataset; record locally before claiming idle validation"
+  },
+  "source_datasets": [
+    "eKitabu Kenyan Sign Language Videos"
+  ],
+  "source_video_count": 336,
+  "split_method": "see notebook output; group split by signer when available",
+  "signers": [
+    "signer_01",
+    "signer_02",
+    "signer_03",
+    "signer_04",
+    "signer_05",
+    "signer_06",
+    "signer_07",
+    "signer_08",
+    "signer_09",
+    "signer_10",
+    "signer_11",
+    "signer_12",
+    "signer_13",
+    "signer_14",
+    "signer_15"
+  ],
+  "sample_count": 336,
+  "samples_per_label": {
+    "Apple": 25,
+    "Colour": 30,
+    "Friend": 30,
+    "Gift": 25,
+    "Market": 30,
+    "Monday": 26,
+    "Teach": 25,
+    "Ugali": 60,
+    "_unknown": 85
+  },
+  "test_accuracy": 0.27419354838709675,
+  "test_macro_f1": 0.2090964087334323,
+  "temperature": 0.8,
+  "rejection": {
+    "confidence_threshold": 0.8,
+    "top_two_margin_threshold": 0.15,
+    "note": "Thresholds are demo defaults; tune with validation data and local idle/unknown examples."
+  },
+  "supported_signs": [
+    "Apple",
+    "Colour",
+    "Friend",
+    "Gift",
+    "Market",
+    "Monday",
+    "Teach",
+    "Ugali"
+  ],
+  "model_labels": [
+    "Apple",
+    "Colour",
+    "Friend",
+    "Gift",
+    "Market",
+    "Monday",
+    "Teach",
+    "Ugali",
+    "_unknown"
+  ],
+  "class_held_out_ood_signs": [
+    "No_9",
+    "No_17"
+  ],
+  "class_held_out_unknown_rejection_rate": 0.0,
+  "class_held_out_rejection_by_sign": {
+    "No_17": 0.0,
+    "No_9": 0.0
+  },
+  "class_held_out_unknown_samples": 30,
+  "inference_latency": {
+    "mean_ms": 308.0264420900403,
+    "median_ms": 305.12637050014746,
+    "p95_ms": 332.20784510008343,
+    "measurement": "warm CPU model-only inference on one 30x132 sequence; excludes MediaPipe, video decoding and Flask"
+  },
+  "model_size_bytes": 1102447,
+  "model_size_mib": 1.051,
+  "dataset_source": "https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos",
+  "idle_status": "No genuine idle examples in this dataset; live idle behavior is not validated.",
+  "extracted_video_count": 366,
+  "source_splits_in_manifest": [
+    "train",
+    "val",
+    "test"
+  ],
+  "training_split_method": "signer-independent group split; official splits retained only as provenance because some target signs had no official training samples"
+}

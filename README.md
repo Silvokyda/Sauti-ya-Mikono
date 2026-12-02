@@ -75,7 +75,7 @@ All 366 videos decoded. Extracted features had shape `(366, 30, 132)`, zero non-
 
 The Keras LSTM did **not** pass a useful-recognition bar: held-out accuracy 27.4%, macro F1 0.209 (9 labels including `_unknown`). Per-class F1: Apple 0.000, Colour 0.276, Friend 0.909, Gift 0.000, Market 0.000, Monday 0.000, Teach 0.421, Ugali 0.276, `_unknown` 0.000. Its confidence threshold coverage was 0% at 0.60 and above. The separate Random Forest benchmark scored 58.1% accuracy and 0.526 macro F1 on the same held-out split; that is still not strong enough to call reliable and was not exported as the app model. On the 30 class-held-out No_9/No_17 clips, the LSTM rejected 0% (false acceptance 100%). The external dataset contains no `_idle` recordings, so idle rejection is unmeasured.
 
-The exported LSTM is 1,102,459 bytes (1.051 MiB). Warm model-only Kaggle CPU inference on one `(30,132)` sequence averaged 325.6 ms (median 323.5 ms, p95 344.1 ms, 100 calls); this excludes video decode, MediaPipe and Flask overhead and is too slow for the current 150 ms polling cadence. Eight attributed demo clips were prepared in the Kaggle bundle but have not yet been copied into this local checkout. These results are a failed baseline, not evidence of a reliable translator. Collect additional genuine examples across more signers, add representative idle and unsupported-sign clips, and improve the model before public demonstration. Do not lower the confidence threshold to force speech.
+The exported LSTM is 1,102,447 bytes (1.051 MiB). Warm model-only Kaggle CPU inference on one `(30,132)` sequence averaged 308.0 ms (median 305.1 ms, p95 332.2 ms); this excludes video decode, MediaPipe and Flask overhead and is too slow for the current 150 ms polling cadence. The downloaded bundle now supplies eight attributed held-out demo clips in `data/demo_clips/`. The local files decode as 1080p, 25 fps MOV videos. These results are a failed baseline, not evidence of a reliable translator. Collect additional genuine examples across more signers, add representative idle and unsupported-sign clips, and improve the model before public demonstration. Do not lower the confidence threshold to force speech.
 
 ## 3. Extract features
 
@@ -106,14 +106,15 @@ Open `train_colab.ipynb` in Google Colab, upload `dataset.npz` if prompted, and 
 - reports per-class precision, recall and F1, macro F1, confusion matrix, training curves, and confidence-threshold coverage;
 - compares the temporal LSTM with a shape-only Random Forest.
 
-The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. The genuine eKitabu results above are poor; this exported LSTM must not be presented as validated recognition. The local copy of the trained model bundle is still pending transfer from Kaggle, so this checkout currently has no trained model artifacts and cannot start the model-backed app yet.
+The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. The genuine eKitabu results above are poor; this exported LSTM must not be presented as validated recognition. The model bundle and demo clips are now present in this checkout. TensorFlow 2.21.0 is still required to load the model; it is not installed in the current Python environment, so local model-backed Flask inference has not yet been run.
 
 ## 5. Start the offline demo
 
-After the model bundle has been downloaded and expanded beside `app.py`, install TensorFlow 2.21.0 (the version used by this run), then:
+With the model bundle expanded beside `app.py`, install the pinned runtime dependencies (including TensorFlow 2.21.0, the version used by this run), then:
 
 ```powershell
-python app.py
+py -3.11 -m pip install -r requirements.txt
+py -3.11 app.py
 ```
 
 Open http://127.0.0.1:5000 in Chrome or Edge. Start the webcam or upload an isolated sign video. The UI shows the recognised vocabulary, transcription, candidate confidence, confidence margin, hand-frame count and inference latency. Speech uses the browser's installed English voice. After setup and model download, camera/video recognition and speech run locally without network access.
@@ -129,7 +130,7 @@ pip install -r requirements-test.txt
 python -m pytest -q
 ```
 
-The automated tests use synthetic feature arrays and a mocked classifier. The Kaggle run is a real archive/MediaPipe extraction and signer-held-out model evaluation, but it has not yet been exercised through the local Flask application because its artifact bundle has not transferred to this checkout. Physical Windows webcam/venue validation remains unperformed.
+The automated tests use synthetic feature arrays and a mocked classifier. The Kaggle run is a real archive/MediaPipe extraction and signer-held-out model evaluation. The eight bundled MOV files were also opened and their first frames decoded with local OpenCV. The local Flask application has not yet been exercised with the real Keras model because TensorFlow 2.21.0 is not installed in the current environment. Physical Windows webcam/venue validation remains unperformed.
 
 ## Pretrained model review
 

@@ -74,10 +74,10 @@ Automated tests use synthetic features and a mocked model for feature shape/norm
 resampling, importer provenance/duplicates, cache reuse, prediction confidence/repeats, and Flask
 routes. They do not prove accuracy on real KSL videos.
 
-The signed-in Kaggle page lists 2,237 videos, 30 glosses, official train/validation/test CSV splits and a 14.67 GB archive. Kaggle's page lists CC BY-NC 4.0 while the archive README says CC0-1.0; treat this as unresolved and follow the more restrictive Kaggle page terms. A real run completed 2 December 2026 on 366 selected videos, with 15 known signers and no detected feature-contract errors. Its signer-held-out LSTM accuracy was 27.4% and macro F1 0.209; the Random Forest baseline scored 58.1% accuracy / 0.526 macro F1. LSTM coverage at confidence >=0.60 was 0%, and it rejected 0/30 class-held-out No_9/No_17 clips. These are failed recognition results, not a validated model. Kaggle produced a model bundle, but it has not transferred into this local checkout, so no local real-clip Flask inference has been run.
+The signed-in Kaggle page lists 2,237 videos, 30 glosses, official train/validation/test CSV splits and a 14.67 GB archive. Kaggle's page lists CC BY-NC 4.0 while the archive README says CC0-1.0; treat this as unresolved and follow the more restrictive Kaggle page terms. A real run completed 2 December 2026 on 366 selected videos, with 15 known signers and no detected feature-contract errors. Its signer-held-out LSTM accuracy was 27.4% and macro F1 0.209; the Random Forest baseline scored 58.1% accuracy / 0.526 macro F1. LSTM coverage at confidence >=0.60 was 0%, and it rejected 0/30 class-held-out No_9/No_17 clips. These are failed recognition results, not a validated model. The 1.051 MiB model, labels, metadata and eight attributed test clips are now in this checkout. Local real-clip Flask inference remains unrun because TensorFlow 2.21.0 is not installed in the current Python environment.
 
 Still requiring separate validation:
-- Transfer the Kaggle model bundle to this checkout, then run genuine held-out clips through the Flask app. Do not claim the LSTM is useful based on current metrics.
+- Install the pinned TensorFlow 2.21.0 runtime and run genuine held-out clips through the Flask app. Do not claim the LSTM is useful based on current metrics.
 - Physical Windows webcam under venue lighting; cloud video tests do not establish hardware behavior.
 - Representative `_idle` clips: eKitabu has no idle class, so collect ordinary movements/resting hands locally before claiming idle rejection.
 
@@ -87,7 +87,7 @@ Still requiring separate validation:
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-pip install tensorflow==<version printed by Colab>
+pip install tensorflow==2.21.0
 python collect.py --sign hello --signer amina --count 40   # repeat per sign, include --sign _idle
 python import_dataset.py --source data/downloads --out data/imported --max-signs 10
 python extract.py --data data/imported/videos --manifest data/imported/manifest.csv
@@ -125,7 +125,7 @@ represented as trained by this project.
 
 ## Suggested next tasks (in priority order)
 
-1. Transfer and verify the Kaggle model bundle and licensed demo clips in the local checkout; run held-out videos through the actual Flask inference path.
+1. Install TensorFlow 2.21.0 and run the bundled held-out videos through the actual Flask inference path.
 2. Improve the weak model using more signer-diverse real examples; test the Random Forest benchmark with an exported artifact before choosing it over the LSTM.
 3. Record representative `_idle`, ordinary movement and unsupported-sign videos from several consenting signers and measure false recognitions before tuning speech thresholds.
 4. Add automated coverage for MediaPipe decode failures and imported-dataset official split edge cases.
