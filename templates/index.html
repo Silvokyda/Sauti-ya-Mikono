@@ -110,6 +110,12 @@
       <button id="clear">Clear words</button>
       <label class="voice"><input type="checkbox" id="speak" checked><span>Speak words aloud</span></label>
     </div>
+    <div class="controls" id="demo-controls" hidden>
+      <label>Licensed test clip
+        <select id="demo-select" aria-label="Choose a licensed test clip"></select>
+      </label>
+      <button id="demo-play">Run clip through the model</button>
+    </div>
     <p class="status" id="status" aria-live="polite"></p>
   </section>
 
@@ -176,6 +182,31 @@ $("file").onchange = e => {
   post("/api/video", fd);
   e.target.value = "";
 };
+async function loadDemos() {
+  try {
+    const result = await (await fetch("/api/demos")).json();
+    if (!result.demos?.length) return;
+    for (const clip of result.demos) {
+      const option = document.createElement("option");
+      option.value = clip.filename;
+      option.textContent = pretty(clip.sign);
+      $("demo-select").appendChild(option);
+    }
+    $("demo-controls").hidden = false;
+  } catch (_) { /* The demo library is optional. */ }
+}
+$("demo-play").onclick = async () => {
+  const filename = $("demo-select").value;
+  if (!filename) return;
+  $("status").textContent = "Running the selected test clip through the model…";
+  const response = await fetch("/api/demo", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({filename})
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) $("status").textContent = result.error || "Could not play that clip.";
+};
+loadDemos();
 
 async function poll() {
   try {
@@ -187,12 +218,15 @@ async function poll() {
       speak(text);
     }
     if (s.message) $("status").textContent = s.message;
-    if (s.top && s.top.label && s.top.label !== "_idle") {
+    if (s.top && s.top.label && !s.top.label.startsWith("_")) {
       const certainty = s.top.accepted ? "Stable" : "Uncertain";
       $("seeing").textContent = `${certainty}: ${pretty(s.top.label)} · confidence ${Math.round(s.top.conf * 100)}% · gap ${Math.round(s.top.margin * 100)}% · ${s.top.hands} hand frames · ${s.top.latency_ms.toFixed(0)} ms`;
       $("meter").style.width = (s.top.conf * 100) + "%";
     } else if (s.top && s.top.label === "_idle") {
       $("seeing").textContent = "No sign detected";
+      $("meter").style.width = (s.top.conf * 100) + "%";
+    } else if (s.top && s.top.label === "_unknown") {
+      $("seeing").textContent = `Unsupported sign rejected · confidence ${Math.round(s.top.conf * 100)}% · ${s.top.latency_ms.toFixed(0)} ms`;
       $("meter").style.width = (s.top.conf * 100) + "%";
     } else {
       $("seeing").textContent = s.mode === "idle" ? "Waiting for hands" : "No sign yet";

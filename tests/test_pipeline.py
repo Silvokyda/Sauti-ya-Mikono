@@ -154,6 +154,31 @@ def test_predictor_blocks_held_sign_and_allows_repeat_after_uncertain_gap():
     assert emitted == ["hello", "hello"]
 
 
+def test_predictor_rejects_unknown_class_and_allows_repeated_word_after_it():
+    model = FakeModel([0.96, 0.03, 0.01])
+    predictor = web_app.SignPredictor(model, ["hello", "_idle", "_unknown"])
+    emitted = []
+    for i in range(25):
+        word = predictor.update(i * 0.15, np.zeros(132, np.float32), True)
+        if word:
+            emitted.append(word)
+    assert emitted == ["hello"]
+
+    model.probabilities = [0.01, 0.02, 0.97]
+    for i in range(25, 31):
+        assert predictor.update(i * 0.15, np.zeros(132, np.float32), True) is None
+    assert predictor.top["label"] == "_unknown"
+    assert predictor.top["reason"] == "no sign or unsupported sign"
+    assert predictor.blocked is None
+
+    model.probabilities = [0.96, 0.03, 0.01]
+    for i in range(31, 44):
+        word = predictor.update(i * 0.15, np.zeros(132, np.float32), True)
+        if word:
+            emitted.append(word)
+    assert emitted == ["hello", "hello"]
+
+
 def test_flask_routes_use_engine_and_validate_upload(monkeypatch, tmp_path):
     class EngineStub:
         def __init__(self):
@@ -191,6 +216,32 @@ def test_flask_routes_use_engine_and_validate_upload(monkeypatch, tmp_path):
     assert engine.requested[-1][0] == "file"
     assert client.post("/api/stop").json["ok"]
     assert client.post("/api/clear").json["ok"] and engine.cleared
+
+
+def test_flask_demo_library_runs_a_local_clip_through_the_engine(monkeypatch, tmp_path):
+    class EngineStub:
+        def __init__(self):
+            self.requested = []
+
+        def request(self, source):
+            self.requested.append(source)
+
+    demo_dir = tmp_path / "demo_clips"
+    demo_dir.mkdir()
+    clip = demo_dir / "hello.mov"
+    clip.write_bytes(b"licensed demo bytes")
+    (demo_dir / "_unknown.mov").write_bytes(b"reject examples are not vocabulary")
+    engine = EngineStub()
+    monkeypatch.setattr(web_app, "ENGINE", engine)
+    monkeypatch.setattr(web_app, "LABELS", ["hello", "_unknown", "_idle"])
+    monkeypatch.setattr(web_app, "DEMO_DIR", str(demo_dir))
+    client = web_app.app.test_client()
+
+    assert client.get("/api/demos").json == {"demos": [{"filename": "hello.mov", "sign": "hello"}]}
+    assert client.post("/api/demo", json={"filename": "hello.mov"}).json["ok"]
+    assert engine.requested[-1] == ("file", str(clip.resolve()))
+    assert client.post("/api/demo", json={"filename": "../hello.mov"}).status_code == 404
+    assert client.post("/api/demo", json={"filename": None}).status_code == 404
 
 
 def test_feature_cache_reuses_extraction(monkeypatch, tmp_path):

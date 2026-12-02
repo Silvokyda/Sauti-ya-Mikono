@@ -48,9 +48,19 @@ python import_dataset.py --source data/downloads --out data/imported --min-per-s
 
 The importer examines the downloaded folders and CSV files, reads class/sign, signer, and split metadata when present, and prints the real count for each sign. By default it selects up to 10 signs with at least 20 videos, ranked by sample count. Review `data/imported/summary.json` and `manifest.csv` to see which actual signs qualified, the preserved signer and split values, duplicates, and any unreadable videos. To choose a vocabulary after reviewing the counts, use `--signs Agreement Hello ...` with the actual class names reported by the importer. Do not rename or edit the source download; imported videos are copies.
 
-The dataset is reported by an independent parser as 2,237 videos in 30 gloss folders, with `splits_info.csv` containing 1,487 train, 300 validation, and 450 test videos; the reported layout includes paths like `Agreement/Signer_01_1.mov`. These are source-level inventory figures, not counts observed in this workspace. The Kaggle page could not be read anonymously during this review, so verify its current access terms and license after signing in. A third-party parser reports CC0-1.0; retain the dataset citation and do not redistribute signer video unless the current Kaggle terms allow it. [Dataset page](https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos) · [Parser and split inventory](https://github.com/Yen-hub/AfriSignEncoder/blob/main/docs/WORD_VIDEO_PIPELINE_WRITEUP.md).
+The signed-in Kaggle dataset page lists version 2, 2,237 videos in 30 gloss folders, official `splits_info.csv` partitions (1,487 train, 300 validation, 450 test), and a 14.67 GB download. The archive has been attached to the private Kaggle notebook for cloud processing, so the full archive does not need to fit on the Windows laptop. Kaggle lists CC BY-NC 4.0, while the bundled README says CC0-1.0; this conflict is unresolved. Follow the more restrictive Kaggle page terms, preserve attribution, and do not redistribute the source archive or clips commercially. [Dataset page](https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos) · [CC BY-NC 4.0 terms](https://creativecommons.org/licenses/by-nc/4.0/).
 
-If manual downloading is required, download and unzip the Kaggle archive into `data/downloads`, then run the same `import_dataset.py --source data/downloads` command. The independent-source split metadata should be retained; the importer writes it into the manifest so the notebook can preserve it. The restricted [Zenodo KSL word-based pose dataset](https://zenodo.org/records/14974973) is optional: Zenodo lists restricted files and access approval, so this project does not depend on it.
+If manual downloading is required, download and unzip the Kaggle archive into `data/downloads`, then run the same `import_dataset.py --source data/downloads` command. The importer retains official split, signer and source metadata in its manifest. The restricted [Zenodo KSL word-based pose dataset](https://zenodo.org/records/14974973) is optional and is not required by this workflow.
+
+### Train in Kaggle without storing the archive locally
+
+The repository includes `train_kaggle.py`, a small runner that assumes the eKitabu dataset is attached as a Kaggle notebook input. The notebook clones this repository, imports only the selected classes into Kaggle working storage, runs the same `extract.py` and `features.py`, then runs `train_colab.ipynb`. The source archive remains read-only under `/kaggle/input`; local laptop disk is used only for the final model, metadata and a few attributed demonstration clips.
+
+1. Sign in to Kaggle, open the eKitabu dataset page and choose **New Notebook** so the dataset is attached as an input.
+2. In the notebook, import `train_kaggle.py` using **File → Import Notebook**. Run its single code cell. If Kaggle's runtime is reset, repeat the import and run; the script uses a temporary feature cache while the session remains alive.
+3. Download `sign_model.keras`, `labels.json`, `model_metadata.json`, and `data/demo_clips/` from the Kaggle notebook output into this project. Do not download the full raw dataset to the laptop.
+
+The current Kaggle run is extracting a signer-balanced subset: eight candidate output glosses, three different glosses mapped to `_unknown` during training, and two glosses held out entirely for open-set rejection measurement. Final counts and evaluation results will be recorded here after extraction and training finish; this is a work-in-progress configuration, not an accuracy claim.
 
 ## 3. Extract features
 
@@ -81,7 +91,7 @@ Open `train_colab.ipynb` in Google Colab, upload `dataset.npz` if prompted, and 
 - reports per-class precision, recall and F1, macro F1, confusion matrix, training curves, and confidence-threshold coverage;
 - compares the temporal LSTM with a shape-only Random Forest.
 
-The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and test metrics. Its metrics describe only the test split you actually train and report; no real-dataset score is claimed by this repository until you run it.
+The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. Report only the test split actually used; never treat the external checkpoint scores in this README as this project's results.
 
 ## 5. Start the offline demo
 
@@ -104,7 +114,7 @@ pip install -r requirements-test.txt
 python -m pytest -q
 ```
 
-Tests use generated numerical samples and a mocked classifier; they do not claim real MediaPipe tracking or webcam validation. The Kaggle archive, a trained model, physical Windows webcam and venue lighting have not been tested in this workspace.
+The existing automated tests use synthetic feature arrays and a mocked classifier. The live Kaggle run is the first real archive and MediaPipe extraction in this workspace. A real held-out clip inference check and physical Windows webcam/venue validation are separate checks and will be reported separately.
 
 ## Pretrained model review
 

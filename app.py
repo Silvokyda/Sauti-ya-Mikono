@@ -26,6 +26,8 @@ from features import (CLIP_SECONDS, FEATURE_VERSION, IDLE_LABEL, SEQ_LEN, HandTr
 HERE = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(HERE, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+DEMO_DIR = os.path.join(HERE, "data", "demo_clips")
+VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".mpeg", ".mpg"}
 
 # ------------------------------------------------------------------ tuning
 CONFIDENCE = 0.80     # model must be at least this sure
@@ -97,6 +99,15 @@ class SignPredictor:
                     "latency_ms": latency_ms, "hands": sum(bool(x[2]) for x in self.buf),
                     "accepted": False,
                     "reason": "" if confident else "low confidence or unclear class margin"}
+
+        # A trained reject class is useful evidence that this is not one of the
+        # words the app can speak. Treat it like a clear transition, never a word.
+        if confident and label.startswith("_"):
+            self.history.clear()
+            self.blocked = None
+            self.low_confidence_since = None
+            self.top["reason"] = "no sign or unsupported sign"
+            return None
 
         if confident and self.blocked is not None and label != self.blocked:
             self.blocked = None      # a different confident sign (or idle): last word is finished
@@ -297,8 +308,22 @@ MODEL, LABELS, ENGINE, TEMPERATURE = None, [], None, 1.0
 
 @app.route("/")
 def index():
-    signs = [l for l in LABELS if l != IDLE_LABEL]
+    signs = [l for l in LABELS if not l.startswith("_")]
     return render_template("index.html", signs=signs)
+
+
+def available_demos():
+    """List licensed, local video clips whose glosses are model outputs."""
+    if not os.path.isdir(DEMO_DIR):
+        return []
+    demos = []
+    for name in sorted(os.listdir(DEMO_DIR)):
+        path = os.path.join(DEMO_DIR, name)
+        sign = os.path.splitext(name)[0]
+        if (os.path.isfile(path) and os.path.splitext(name)[1].lower() in VIDEO_EXTENSIONS
+                and sign in LABELS and not sign.startswith("_")):
+            demos.append({"filename": name, "sign": sign})
+    return demos
 
 
 @app.route("/stream")
@@ -328,6 +353,26 @@ def play_video():
         return jsonify(ok=False, error="Choose a video file first."), 400
     path = os.path.join(UPLOAD_DIR, secure_filename(f.filename) or "demo.mp4")
     f.save(path)
+    ENGINE.request(("file", path))
+    return jsonify(ok=True)
+
+
+@app.get("/api/demos")
+def list_demos():
+    return jsonify(demos=available_demos())
+
+
+@app.post("/api/demo")
+def play_demo():
+    payload = request.get_json(silent=True) or {}
+    filename = payload.get("filename", "")
+    if not isinstance(filename, str) or not filename:
+        return jsonify(ok=False, error="That demonstration clip is not available."), 404
+    path = os.path.realpath(os.path.join(DEMO_DIR, filename))
+    demo_root = os.path.realpath(DEMO_DIR) + os.sep
+    if (os.path.basename(filename) != filename or not path.startswith(demo_root) or not os.path.isfile(path)
+            or filename not in {item["filename"] for item in available_demos()}):
+        return jsonify(ok=False, error="That demonstration clip is not available."), 404
     ENGINE.request(("file", path))
     return jsonify(ok=True)
 
