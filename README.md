@@ -1,6 +1,6 @@
 # Sauti ya Mikono: Kenyan Sign Language to speech
 
-Sauti ya Mikono is an offline-first school project that recognises isolated Kenyan Sign Language (KSL) signs from a webcam or video. MediaPipe tracks the hands, a Keras LSTM classifies the movement, and the local web page displays and speaks a stable prediction.
+Sauti ya Mikono is research by **Silvanus Owino** on offline-first recognition of isolated Kenyan Sign Language (KSL) signs from a webcam or video. MediaPipe tracks the hands, a Keras LSTM classifies the movement, and the local web page displays and speaks a stable prediction.
 
 ```text
 webcam / video → MediaPipe Hands → 30 × 132 features → Keras LSTM → word → screen + browser voice
@@ -75,7 +75,22 @@ All 366 videos decoded. Extracted features had shape `(366, 30, 132)`, zero non-
 
 The Keras LSTM did **not** pass a useful-recognition bar: held-out accuracy 27.4%, macro F1 0.209 (9 labels including `_unknown`). Per-class F1: Apple 0.000, Colour 0.276, Friend 0.909, Gift 0.000, Market 0.000, Monday 0.000, Teach 0.421, Ugali 0.276, `_unknown` 0.000. Its confidence threshold coverage was 0% at 0.60 and above. The separate Random Forest benchmark scored 58.1% accuracy and 0.526 macro F1 on the same held-out split; that is still not strong enough to call reliable and was not exported as the app model. On the 30 class-held-out No_9/No_17 clips, the LSTM rejected 0% (false acceptance 100%). The external dataset contains no `_idle` recordings, so idle rejection is unmeasured.
 
-The exported LSTM is 1,102,447 bytes (1.051 MiB). Warm model-only Kaggle CPU inference on one `(30,132)` sequence averaged 308.0 ms (median 305.1 ms, p95 332.2 ms); this excludes video decode, MediaPipe and Flask overhead and is too slow for the current 150 ms polling cadence. The downloaded bundle now supplies eight attributed held-out demo clips in `data/demo_clips/`. The local files decode as 1080p, 25 fps MOV videos. These results are a failed baseline, not evidence of a reliable translator. Collect additional genuine examples across more signers, add representative idle and unsupported-sign clips, and improve the model before public demonstration. Do not lower the confidence threshold to force speech.
+The exported LSTM is 1,102,447 bytes (1.051 MiB). Warm model-only Kaggle CPU inference on one `(30,132)` sequence averaged 308.0 ms (median 305.1 ms, p95 332.2 ms); this excludes video decode, MediaPipe and Flask overhead and is too slow for the current 150 ms polling cadence. The downloaded bundle now supplies eight attributed held-out demo clips in `data/demo_clips/`. The local files decode as 1080p, 25 fps MOV videos.
+
+The actual `app.py` model loader, `SignPredictor`, and Flask `POST /api/demo` route were smoke-tested in Kaggle with each of these eight genuine held-out clips. All eight requests completed with HTTP 200 in 7.3–12.4 seconds. The strongest per-clip diagnostics were correct for only 3/8 clips, confidence ranged from 0.320 to 0.422, and no word was emitted (the app's speech gate is 0.80). This is an end-to-end cloud smoke test, not a new accuracy estimate; it agrees with the poor held-out evaluation. Local Windows Flask inference is still pending because the 350.8 MB TensorFlow wheel download timed out on this connection; the model files themselves are present.
+
+| Held-out clip gloss | Strongest model candidate | Confidence |
+|---|---|---:|
+| Apple | Colour | 0.350 |
+| Colour | Colour | 0.391 |
+| Friend | Friend | 0.419 |
+| Gift | Teach | 0.320 |
+| Market | Ugali | 0.359 |
+| Monday | Colour | 0.387 |
+| Teach | Ugali | 0.403 |
+| Ugali | Ugali | 0.422 |
+
+These results are a failed baseline, not evidence of a reliable translator. Collect additional genuine examples across more signers, add representative idle and unsupported-sign clips, and improve the model before public demonstration. Do not lower the confidence threshold to force speech.
 
 ## 3. Extract features
 
@@ -106,7 +121,7 @@ Open `train_colab.ipynb` in Google Colab, upload `dataset.npz` if prompted, and 
 - reports per-class precision, recall and F1, macro F1, confusion matrix, training curves, and confidence-threshold coverage;
 - compares the temporal LSTM with a shape-only Random Forest.
 
-The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. The genuine eKitabu results above are poor; this exported LSTM must not be presented as validated recognition. The model bundle and demo clips are now present in this checkout. TensorFlow 2.21.0 is still required to load the model; it is not installed in the current Python environment, so local model-backed Flask inference has not yet been run.
+The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. The genuine eKitabu results above are poor; this exported LSTM must not be presented as validated recognition. The model bundle and demo clips are now present in this checkout. The real model and Flask route were exercised on Kaggle with all eight clips; TensorFlow 2.21.0 is still required to load the model locally. The 350.8 MB Windows wheel timed out during local installation, so local model-backed Flask inference remains pending.
 
 ## 5. Start the offline demo
 
@@ -130,7 +145,7 @@ pip install -r requirements-test.txt
 python -m pytest -q
 ```
 
-The automated tests use synthetic feature arrays and a mocked classifier. The Kaggle run is a real archive/MediaPipe extraction and signer-held-out model evaluation. The eight bundled MOV files were also opened and their first frames decoded with local OpenCV. The local Flask application has not yet been exercised with the real Keras model because TensorFlow 2.21.0 is not installed in the current environment. Physical Windows webcam/venue validation remains unperformed.
+The automated tests use synthetic feature arrays and a mocked classifier. The Kaggle run is a real archive/MediaPipe extraction and signer-held-out model evaluation. The eight bundled MOV files were opened and their first frames decoded with local OpenCV. The actual Flask model path was smoke-tested on Kaggle with all eight clips; the local Windows Flask app still needs TensorFlow 2.21.0, whose wheel download timed out in this environment. Physical Windows webcam/venue validation remains unperformed.
 
 ## Pretrained model review
 
@@ -142,14 +157,13 @@ The automated tests use synthetic feature arrays and a mocked classifier. The Ka
 
 External scores are reported by their authors and are not directly comparable: datasets, vocabulary, splits, input processing and hardware differ. The multimodal repository reports 30 classes and 1,487/300/450 train/test/validation samples, and its validation-to-test drop makes the test result more informative. Pretrained checkpoints are not described as trained by Sauti ya Mikono.
 
-## What to explain at the Science Congress
+## Notes
 
-1. Each unmirrored video frame goes through MediaPipe Tasks, which estimates 21 points per visible hand.
-2. The project measures points relative to the wrist and scales the hand shape, while keeping wrist position because sign location can carry meaning.
-3. Every isolated clip becomes 30 evenly spaced frames. This makes video speed and original frame rate less important while keeping the movement order.
-4. The LSTM reads the ordered sequence and outputs probabilities for the selected vocabulary, including `_idle` when that class has training examples.
-5. The app waits for repeated high-confidence predictions with a clear gap over the next class before speaking. A local negative-example class is important: a closed vocabulary cannot reliably reject every unsupported sign or ordinary movement without representative `_idle`/unknown data.
-6. Signer-independent testing asks whether the model works for a person it did not see in training. Accuracy on a random clip split can be too optimistic when a signer appears in both sets.
+- MediaPipe Tasks finds 21 points on each visible hand in every video frame.
+- The model records hand shape relative to the wrist, scales it to hand size, and keeps wrist position because signing location can matter.
+- Each isolated clip is resampled to 30 evenly spaced frames. The LSTM reads the ordered movement and estimates probabilities for the supported vocabulary.
+- The application waits for several consistent, confident predictions before it displays and speaks a word. Examples of ordinary movement and unsupported signs are needed to measure rejection reliably.
+- Signer-independent testing holds out people from training to check whether the model works for signers it has not seen.
 
 ## Known limits and troubleshooting
 
