@@ -184,8 +184,15 @@ def prepare_dataset(repo: Path, source_root: Path) -> tuple[dict, dict]:
         print(f"Warning: {int(weak.sum())} samples have <15% hand-present frames after extraction")
 
     keep = np.isin(y, TARGET_SIGNS + UNKNOWN_TRAIN_SIGNS)
-    train_data = {key: value[keep] for key, value in full.items()
-                  if key not in ("labels", "source_provenance", "source_manifest")}
+    # Metadata scalars such as feature_version are not indexed per video.
+    train_data = {
+        key: value[keep] for key, value in full.items()
+        if value.ndim > 0 and len(value) == len(y)
+        and key not in ("labels", "source_provenance", "source_manifest")
+    }
+    # Some official source partitions have no training examples for selected
+    # glosses. The notebook will make signer-independent group splits instead.
+    train_data["splits"] = np.full(int(keep.sum()), "", dtype="U16")
     train_data["y"] = np.asarray([
         label if label in TARGET_SIGNS else "_unknown"
         for label in y[keep]
@@ -208,8 +215,11 @@ def prepare_dataset(repo: Path, source_root: Path) -> tuple[dict, dict]:
     np.savez_compressed(repo / "dataset.npz", **train_data)
 
     ood_keep = np.isin(y, OOD_TEST_SIGNS)
-    ood_data = {key: value[ood_keep] for key, value in full.items()
-                if key not in ("labels", "source_provenance", "source_manifest")}
+    ood_data = {
+        key: value[ood_keep] for key, value in full.items()
+        if value.ndim > 0 and len(value) == len(y)
+        and key not in ("labels", "source_provenance", "source_manifest")
+    }
     ood_data["y"] = np.full(int(ood_keep.sum()), "_unknown")
     ood_data["original_signs"] = y[ood_keep]
     np.savez_compressed(repo / "ood_pool.npz", **ood_data)
@@ -307,7 +317,10 @@ def evaluate_and_export(repo: Path, namespace: dict) -> dict:
     metadata_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # One genuine held-out test clip per supported sign can be used for the demo UI.
-    files = namespace["files"].astype(str)
+    # Colab notebook imports google.colab.files into the same namespace. Read the
+    # manifest-aligned paths from the untouched extraction archive instead.
+    with np.load(repo / "dataset_full.npz", allow_pickle=False) as extracted:
+        files = extracted["files"].astype(str)
     test_idx = namespace["test_idx"]
     y_text = namespace["y_text"]
     demo_dir = repo / "data" / "demo_clips"

@@ -74,10 +74,10 @@ Automated tests use synthetic features and a mocked model for feature shape/norm
 resampling, importer provenance/duplicates, cache reuse, prediction confidence/repeats, and Flask
 routes. They do not prove accuracy on real KSL videos.
 
-The signed-in Kaggle page lists 2,237 videos, 30 glosses, official train/validation/test CSV splits and a 14.67 GB archive. Kaggle's page lists CC BY-NC 4.0 while the archive README says CC0-1.0; treat this as unresolved and follow the more restrictive Kaggle page terms. A real Kaggle extraction/training run is in progress; do not describe its metrics as established until the run completes and artifacts are checked locally.
+The signed-in Kaggle page lists 2,237 videos, 30 glosses, official train/validation/test CSV splits and a 14.67 GB archive. Kaggle's page lists CC BY-NC 4.0 while the archive README says CC0-1.0; treat this as unresolved and follow the more restrictive Kaggle page terms. A real run completed 2 December 2026 on 366 selected videos, with 15 known signers and no detected feature-contract errors. Its signer-held-out LSTM accuracy was 27.4% and macro F1 0.209; the Random Forest baseline scored 58.1% accuracy / 0.526 macro F1. LSTM coverage at confidence >=0.60 was 0%, and it rejected 0/30 class-held-out No_9/No_17 clips. These are failed recognition results, not a validated model. Kaggle produced a model bundle, but it has not transferred into this local checkout, so no local real-clip Flask inference has been run.
 
 Still requiring separate validation:
-- Accuracy and rejection on a genuinely held-out signer cohort and held-out glosses, as reported by the finished Kaggle run.
+- Transfer the Kaggle model bundle to this checkout, then run genuine held-out clips through the Flask app. Do not claim the LSTM is useful based on current metrics.
 - Physical Windows webcam under venue lighting; cloud video tests do not establish hardware behavior.
 - Representative `_idle` clips: eKitabu has no idle class, so collect ordinary movements/resting hands locally before claiming idle rejection.
 
@@ -91,7 +91,7 @@ pip install tensorflow==<version printed by Colab>
 python collect.py --sign hello --signer amina --count 40   # repeat per sign, include --sign _idle
 python import_dataset.py --source data/downloads --out data/imported --max-signs 10
 python extract.py --data data/imported/videos --manifest data/imported/manifest.csv
-# train in Colab, copy sign_model.keras + labels.json here
+# Download and expand ksl_model_bundle.zip from the Kaggle run, then install tensorflow==2.21.0
 python app.py
 ```
 
@@ -109,11 +109,13 @@ The first run downloads `hand_landmarker.task` (~8 MB) next to `features.py`.
 The primary external resource is the eKitabu KSL video dataset on Kaggle. It was inspected while
 signed in: version 2 lists 2,237 clips, 30 gloss folders, `splits_info.csv` and a 14.67 GB archive.
 The archive was attached directly to a private Kaggle notebook, avoiding a local full download.
-The importer found counts that differ substantially by gloss; the current training runner selects
-eight supported candidate glosses, maps three other genuine glosses to `_unknown`, and reserves
-two glosses for open-set rejection checks. See README.md for the exact observed counts, final
-training metrics, Kaggle steps and license conflict after the run completes. Zenodo record
-14974973 has restricted files and remains optional.
+The completed training runner selected Apple, Colour, Friend, Gift, Market, Monday, Teach and
+Ugali; it used Picture, Tomatoes and Sweater as `_unknown` training examples and held out No_9 and
+No_17 for unknown-sign testing. Results were poor: the LSTM scored 27.4% accuracy and 0.209 macro
+F1, zero confidence coverage at 0.60+, and 0% rejection on 30 held-out unknown clips. The Random
+Forest comparison scored 58.1% / 0.526 but is not yet exported or deployed. See README.md for
+sample counts, per-class results, latency and license conflict. Zenodo record 14974973 has
+restricted files and remains optional.
 
 The listed AfriSign checkpoint is a custom PyTorch Transformer for 64×225 landmarks and four
 glosses; the multimodal repository contains large PyTorch RGB/pose models; neither is compatible
@@ -123,14 +125,11 @@ represented as trained by this project.
 
 ## Suggested next tasks (in priority order)
 
-1. Complete the active Kaggle extraction and training run; download and verify model artifacts and held-out clips.
-2. Run the trained model on real held-out clips through Flask, then validate the physical webcam separately.
-3. Record representative `_idle` videos from several signers and retrain before claiming idle rejection.
+1. Transfer and verify the Kaggle model bundle and licensed demo clips in the local checkout; run held-out videos through the actual Flask inference path.
+2. Improve the weak model using more signer-diverse real examples; test the Random Forest benchmark with an exported artifact before choosing it over the LSTM.
+3. Record representative `_idle`, ordinary movement and unsupported-sign videos from several consenting signers and measure false recognitions before tuning speech thresholds.
 4. Add automated coverage for MediaPipe decode failures and imported-dataset official split edge cases.
-5. Add an optional live landmark overlay to `collect.py` so the signer can see tracking works while recording.
-6. Add a test-mode script that logs predictions per attempt, for the live lighting/distance experiments in the report.
-7. Optional Kiswahili output: a `translations.json` mapping labels to Kiswahili, with a UI toggle.
-8. Optional: add face/pose landmarks (MediaPipe PoseLandmarker / FaceLandmarker). This changes the feature layout, so it needs re-extraction and retraining (see invariant 1).
+5. Validate the physical Windows webcam separately under likely venue lighting and framing.
 
 ## Conventions
 
