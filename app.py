@@ -20,7 +20,7 @@ import numpy as np
 from flask import Flask, Response, jsonify, render_template, request
 from werkzeug.utils import secure_filename
 
-from features import (CLIP_SECONDS, IDLE_LABEL, SEQ_LEN, HandTracker, draw_hands,
+from features import (CLIP_SECONDS, FEATURE_VERSION, IDLE_LABEL, SEQ_LEN, HandTracker, draw_hands,
                       frame_features, resample_sequence)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +29,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # ------------------------------------------------------------------ tuning
 CONFIDENCE = 0.80     # model must be at least this sure
+MIN_MARGIN = 0.15     # top class must beat the runner-up by this much
 STABLE_HITS = 3       # ...this many predictions in a row before a word is accepted
 PREDICT_EVERY = 0.15  # seconds between predictions
 CAMERA_INDEX = 0
@@ -38,9 +39,10 @@ STREAM_WIDTH = 960
 class SignPredictor:
     """Keeps the last ~2 s of hand features and turns them into words."""
 
-    def __init__(self, model, labels):
+    def __init__(self, model, labels, temperature=1.0):
         self.model = model
         self.labels = labels
+        self.temperature = max(float(temperature), 0.05)
         self.reset()
 
     def reset(self):
@@ -48,7 +50,8 @@ class SignPredictor:
         self.history = collections.deque(maxlen=STABLE_HITS)
         self.last_pred_t = -1e9
         self.blocked = None          # word just spoken; must change before it can repeat
-        self.top = (None, 0.0)
+        self.top = None
+        self.low_confidence_since = None
 
     def update(self, t, feat, has_hand):
         """Add one frame (t in seconds). Returns a new word or None."""
@@ -64,24 +67,57 @@ class SignPredictor:
         if not any(h for (tt, _, h) in self.buf if t - tt < 0.5):
             self.history.clear()
             self.blocked = None
-            self.top = (None, 0.0)
+            self.top = None
+            self.low_confidence_since = None
             return None
 
         times = [b[0] for b in self.buf]
         feats = np.stack([b[1] for b in self.buf])
         seq = resample_sequence(times, feats, t, CLIP_SECONDS, SEQ_LEN)
+        started = time.perf_counter()
         probs = np.asarray(self.model(seq[None, ...], training=False))[0]
-        i = int(np.argmax(probs))
+        latency_ms = (time.perf_counter() - started) * 1000.0
+        if probs.ndim != 1 or len(probs) != len(self.labels) or not np.all(np.isfinite(probs)):
+            self.history.clear()
+            self.top = {"label": None, "conf": 0.0, "margin": 0.0,
+                        "latency_ms": latency_ms, "hands": sum(bool(x[2]) for x in self.buf),
+                        "accepted": False, "reason": "invalid model output"}
+            return None
+        # Temperature scaling learned on validation data can soften overconfident
+        # probabilities without changing the model's class ordering.
+        probs = np.clip(probs.astype(np.float64), 1e-7, 1.0)
+        probs = np.power(probs, 1.0 / self.temperature)
+        probs /= probs.sum()
+        order = np.argsort(probs)
+        i = int(order[-1])
         label, conf = self.labels[i], float(probs[i])
-        self.top = (label, conf)
+        margin = conf - (float(probs[order[-2]]) if len(order) > 1 else 0.0)
+        confident = conf >= CONFIDENCE and margin >= MIN_MARGIN
+        self.top = {"label": label, "conf": conf, "margin": margin,
+                    "latency_ms": latency_ms, "hands": sum(bool(x[2]) for x in self.buf),
+                    "accepted": False,
+                    "reason": "" if confident else "low confidence or unclear class margin"}
 
-        confident = conf >= CONFIDENCE
         if confident and self.blocked is not None and label != self.blocked:
             self.blocked = None      # a different confident sign (or idle): last word is finished
-        self.history.append(label if confident else None)
+        if confident:
+            self.low_confidence_since = None
+        else:
+            self.history.append(None)
+            if self.blocked is not None:
+                if self.low_confidence_since is None:
+                    self.low_confidence_since = t
+                elif t - self.low_confidence_since >= 0.6:
+                    # A sustained uncertain transition can separate two repetitions
+                    # of the same sign, while a held, confident sign stays blocked.
+                    self.blocked = None
+                    self.history.clear()
+            return None
+        self.history.append(label)
         if (len(self.history) == STABLE_HITS and all(h == label for h in self.history)
                 and label != IDLE_LABEL and label != self.blocked):
             self.blocked = label
+            self.top["accepted"] = True
             return label
         return None
 
@@ -118,12 +154,11 @@ class Engine:
 
     def state(self, since):
         with self.lock:
-            label, conf = self.predictor.top
             return {
                 "mode": self.mode,
                 "message": self.message,
                 "words": [w for w in self.words if w["id"] > since],
-                "top": {"label": label, "conf": conf} if label else None,
+                "top": self.predictor.top,
             }
 
     # background loop
@@ -147,7 +182,13 @@ class Engine:
         return None, "idle", ""
 
     def _run(self):
-        tracker = HandTracker()
+        try:
+            tracker = HandTracker()
+        except Exception as exc:
+            with self.lock:
+                self.mode = "idle"
+                self.message = f"Could not start MediaPipe hand tracking. Run once while online to download its model. Details: {exc}"
+            return
         cap, fps, frame_i, t0 = None, 30.0, 0, 0.0
         while True:
             with self.lock:
@@ -217,19 +258,41 @@ class Engine:
 def load_model():
     model_path = os.path.join(HERE, "sign_model.keras")
     labels_path = os.path.join(HERE, "labels.json")
+    metadata_path = os.path.join(HERE, "model_metadata.json")
     if not (os.path.exists(model_path) and os.path.exists(labels_path)):
-        raise SystemExit("Put sign_model.keras and labels.json (from Colab) next to app.py first.")
-    import tensorflow as tf
-    model = tf.keras.models.load_model(model_path)
-    with open(labels_path) as f:
-        labels = json.load(f)
-    model(np.zeros((1, SEQ_LEN, model.input_shape[-1]), np.float32), training=False)  # warm-up
-    return model, labels
+        raise RuntimeError("Model files are missing. Train in train_colab.ipynb and put sign_model.keras and labels.json next to app.py.")
+    try:
+        import tensorflow as tf
+        model = tf.keras.models.load_model(model_path)
+        with open(labels_path, encoding="utf-8") as f:
+            labels = json.load(f)
+    except Exception as exc:
+        raise RuntimeError(f"Could not load the model. Check the TensorFlow version used in Colab and install that version on this laptop. Details: {exc}") from exc
+    if not isinstance(labels, list) or len(labels) < 2 or any(not isinstance(label, str) for label in labels):
+        raise RuntimeError("labels.json must be a JSON list of at least two sign names in model output order.")
+    if len(set(labels)) != len(labels):
+        raise RuntimeError("labels.json contains duplicate sign names.")
+    if tuple(model.input_shape[1:]) != (SEQ_LEN, 132) or model.output_shape[-1] != len(labels):
+        raise RuntimeError(f"Incompatible model: expected input (batch, {SEQ_LEN}, 132) and {len(labels)} outputs; got {model.input_shape} and {model.output_shape}.")
+    model(np.zeros((1, SEQ_LEN, 132), np.float32), training=False)  # warm-up
+    metadata = {}
+    if os.path.exists(metadata_path):
+        try:
+            with open(metadata_path, encoding="utf-8") as f:
+                metadata = json.load(f)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"model_metadata.json is not valid JSON: {exc}") from exc
+        if metadata.get("sequence_length", SEQ_LEN) != SEQ_LEN or metadata.get("features_per_frame", 132) != 132:
+            raise RuntimeError("model_metadata.json describes incompatible preprocessing; retrain with the current 30×132 feature pipeline.")
+        if metadata.get("feature_version", FEATURE_VERSION) != FEATURE_VERSION:
+            raise RuntimeError("model_metadata.json uses a different feature version; re-extract videos and retrain before running the app.")
+        if metadata.get("vocabulary", labels) != labels:
+            raise RuntimeError("model_metadata.json vocabulary does not match labels.json model output order.")
+    return model, labels, metadata.get("temperature", 1.0)
 
 
 app = Flask(__name__)
-MODEL, LABELS = load_model()
-ENGINE = Engine(SignPredictor(MODEL, LABELS))
+MODEL, LABELS, ENGINE, TEMPERATURE = None, [], None, 1.0
 
 
 @app.route("/")
@@ -287,5 +350,10 @@ def state():
 
 
 if __name__ == "__main__":
+    try:
+        MODEL, LABELS, TEMPERATURE = load_model()
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from exc
+    ENGINE = Engine(SignPredictor(MODEL, LABELS, TEMPERATURE))
     print("Open http://127.0.0.1:5000 in Chrome or Edge")
     app.run(host="127.0.0.1", port=5000, threaded=True, debug=False)

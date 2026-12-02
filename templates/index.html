@@ -187,8 +187,12 @@ async function poll() {
       speak(text);
     }
     if (s.message) $("status").textContent = s.message;
-    if (s.top && s.top.label !== "_idle") {
-      $("seeing").textContent = `Seeing ${pretty(s.top.label)}, ${Math.round(s.top.conf * 100)}% sure`;
+    if (s.top && s.top.label && s.top.label !== "_idle") {
+      const certainty = s.top.accepted ? "Stable" : "Uncertain";
+      $("seeing").textContent = `${certainty}: ${pretty(s.top.label)} · confidence ${Math.round(s.top.conf * 100)}% · gap ${Math.round(s.top.margin * 100)}% · ${s.top.hands} hand frames · ${s.top.latency_ms.toFixed(0)} ms`;
+      $("meter").style.width = (s.top.conf * 100) + "%";
+    } else if (s.top && s.top.label === "_idle") {
+      $("seeing").textContent = "No sign detected";
       $("meter").style.width = (s.top.conf * 100) + "%";
     } else {
       $("seeing").textContent = s.mode === "idle" ? "Waiting for hands" : "No sign yet";

@@ -1,115 +1,136 @@
 # Sauti ya Mikono: Kenyan Sign Language to speech
 
-A webcam watches a signer, MediaPipe tracks 21 points on each hand, an LSTM model
-recognises the sign from 2 seconds of movement, and a web page shows the word and speaks it.
+Sauti ya Mikono is an offline-first school project that recognises isolated Kenyan Sign Language (KSL) signs from a webcam or video. MediaPipe tracks the hands, a Keras LSTM classifies the movement, and the local web page displays and speaks a stable prediction.
 
+```text
+webcam / video → MediaPipe Hands → 30 × 132 features → Keras LSTM → word → screen + browser voice
 ```
-webcam / video ──> MediaPipe hand tracking ──> 30 frames x 132 numbers ──> LSTM ──> word ──> screen + voice
-```
 
-## Files
+## What runs where
 
-| File | What it does | Where it runs |
-|---|---|---|
-| `features.py` | Hand tracking and feature code shared by everything else | laptop |
-| `collect.py` | Records 2-second clips of each sign from the webcam | laptop |
-| `extract.py` | Turns all clips into one small `dataset.npz` | laptop |
-| `train_colab.ipynb` | Trains the model, makes charts for the report | Google Colab |
-| `app.py` + `templates/index.html` | The demo web app (live camera or pre-recorded video) | laptop |
+| File | Purpose |
+|---|---|
+| `features.py` | Shared MediaPipe Tasks tracking, hand normalisation and resampling. Training and live inference use its frame features. |
+| `collect.py` | Records local two-second clips, including `_idle` negative examples. |
+| `import_dataset.py` | Inspects a downloaded dataset, selects signs, checks videos and exact duplicates, and copies a subset into a simple layout with a provenance manifest. |
+| `extract.py` | Creates `dataset.npz` from local or imported videos; cached per-video sequences avoid repeat tracking. |
+| `train_colab.ipynb` | Reproducible Keras LSTM training and Random Forest comparison, signer/split audits, class metrics and export. |
+| `app.py`, `templates/index.html` | Local Flask app for live camera and uploaded video, transcription, confidence display and browser speech. |
+| `tests/` | Offline automated checks with synthetic frames/video bytes and a mocked prediction model. |
 
-## 1. Set up the laptop (Windows)
+The baseline frame has 132 numbers: 66 for each hand, with wrist-relative, hand-size-normalised x/y/z landmarks, wrist image x/y, and a presence flag. Left and right slots follow MediaPipe handedness labels. Missing hands are zero-filled. Whole imported clips are evenly sampled over their media-time duration into 30 frames, regardless of FPS; live inference samples the most recent two seconds into the same feature representation.
 
-Install **Python 3.11** from python.org (tick "Add python.exe to PATH"). Then in a terminal inside this folder:
+## 1. Install on Windows
 
-```
-python -m venv venv
-venv\Scripts\activate
+Use 64-bit Python 3.11. In PowerShell in this folder:
+
+```powershell
+py -3.11 -m venv venv
+venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-TensorFlow is installed later (step 4) so its version matches Colab's.
-The first run of any script downloads MediaPipe's hand model (`hand_landmarker.task`, about 8 MB) once, so do that while you have internet.
+The MediaPipe hand model is downloaded once beside `features.py` when the tracker first starts. Complete that first setup while internet is available. The first setup also needs a TensorFlow version that matches the version printed by the Colab notebook; install it after training, for example `pip install tensorflow==<notebook-version>`.
 
-## 2. Record the signs
+## 2. Download and import the eKitabu videos
 
-Choose 8 to 10 signs with a KSL teacher or Deaf signer and agree on how each is performed.
-Use folder-friendly names: `hello`, `thank_you`, `help`, `water`, `toilet`, `pain`, `yes`, `no`.
+The primary resource is the [eKitabu Kenyan Sign Language Videos dataset on Kaggle](https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos). Kaggle may require a signed-in account and API token. Install Kaggle's CLI and configure its credentials using Kaggle's instructions. The importer does not download files or substitute generated data.
 
+```powershell
+pip install kaggle
+kaggle datasets download -d ekitabu/kenyan-sign-language-videos -p data/downloads --unzip
+python import_dataset.py --source data/downloads --out data/imported --min-per-sign 20 --max-signs 10 `
+  --dataset-name "eKitabu Kenyan Sign Language Videos" `
+  --source-url "https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos" `
+  --license-note "Kaggle page not anonymously readable; independent inventory reports CC0-1.0; verify current terms"
 ```
-python collect.py --sign hello --signer amina --count 40
-python collect.py --sign thank_you --signer amina --count 40
-...
-python collect.py --sign _idle --signer amina --count 40
-```
 
-The `_idle` class is important: record hands resting, scratching your face, adjusting clothes, walking past.
-Without it, the model will "see" signs all the time.
+The importer examines the downloaded folders and CSV files, reads class/sign, signer, and split metadata when present, and prints the real count for each sign. By default it selects up to 10 signs with at least 20 videos, ranked by sample count. Review `data/imported/summary.json` and `manifest.csv` to see which actual signs qualified, the preserved signer and split values, duplicates, and any unreadable videos. To choose a vocabulary after reviewing the counts, use `--signs Agreement Hello ...` with the actual class names reported by the importer. Do not rename or edit the source download; imported videos are copies.
 
-Tips for good data:
-- Start the sign when the screen says GO and finish before the clip ends.
-- Change things between batches: lighting, background, distance, clothing, sitting or standing.
-- Get at least 3 different signers. The signer name goes in the file name, which lets you test on a person the model never saw.
-- Signs that are clearly different (in movement or location) are recognised far more reliably than signs that only differ in finger shape.
+The dataset is reported by an independent parser as 2,237 videos in 30 gloss folders, with `splits_info.csv` containing 1,487 train, 300 validation, and 450 test videos; the reported layout includes paths like `Agreement/Signer_01_1.mov`. These are source-level inventory figures, not counts observed in this workspace. The Kaggle page could not be read anonymously during this review, so verify its current access terms and license after signing in. A third-party parser reports CC0-1.0; retain the dataset citation and do not redistribute signer video unless the current Kaggle terms allow it. [Dataset page](https://www.kaggle.com/datasets/ekitabu/kenyan-sign-language-videos) · [Parser and split inventory](https://github.com/Yen-hub/AfriSignEncoder/blob/main/docs/WORD_VIDEO_PIPELINE_WRITEUP.md).
+
+If manual downloading is required, download and unzip the Kaggle archive into `data/downloads`, then run the same `import_dataset.py --source data/downloads` command. The independent-source split metadata should be retained; the importer writes it into the manifest so the notebook can preserve it. The restricted [Zenodo KSL word-based pose dataset](https://zenodo.org/records/14974973) is optional: Zenodo lists restricted files and access approval, so this project does not depend on it.
 
 ## 3. Extract features
 
-```
-python extract.py
+```powershell
+python extract.py --data data/imported/videos --manifest data/imported/manifest.csv --out dataset.npz
 ```
 
-This writes `dataset.npz` and reports any clip where no hands were found.
+For rejection examples, also record local `_idle` clips of resting hands and ordinary movements. Three or more local signers let the extractor keep idle signers separate across train, validation and test; with fewer, it keeps their clips in training only:
+
+```powershell
+python collect.py --sign _idle --signer amina --count 20
+# Repeat with at least two other consenting signers, then:
+python extract.py --data data/imported/videos --manifest data/imported/manifest.csv --idle-data data/videos/_idle --out dataset.npz
+```
+
+The first pass tracks each video and writes compressed sequences to `data/.feature_cache`. Repeated extraction reuses them unless the video size, modification time or feature version changes. The extractor reports progress per video and sign, skips unreadable or near-empty tracking results, and prints per-sign totals. To extract your own recordings instead, use `python extract.py --data data/videos --out dataset.npz`.
+
+The video decoder accepts MP4, AVI, MOV, MKV, WebM, MPEG and MPG, uses media timestamps where available and falls back to frame index/FPS. It preserves the original dimensions for MediaPipe. Clips of varied length are time-normalised across the whole isolated sign; check that each source file contains one labelled sign rather than a long lesson or sentence.
 
 ## 4. Train in Colab
 
-Open `train_colab.ipynb` in Google Colab (File > Upload notebook), run all cells, and upload `dataset.npz` when asked.
-It downloads `sign_model.keras` and `labels.json`; put both next to `app.py`.
+Open `train_colab.ipynb` in Google Colab, upload `dataset.npz` if prompted, and run all cells. The notebook:
 
-The notebook prints the TensorFlow version it used. Install the same one on the laptop, for example:
+- uses clean official train/validation/test splits when supplied;
+- otherwise creates signer-group splits when there are enough known signer IDs and asserts no known signer overlaps;
+- reports and warns when it must fall back to a stratified clip split;
+- balances classes, augments training samples only, uses early stopping and checkpoints;
+- reports per-class precision, recall and F1, macro F1, confusion matrix, training curves, and confidence-threshold coverage;
+- compares the temporal LSTM with a shape-only Random Forest.
 
-```
-pip install tensorflow==2.19.0
-```
+The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and test metrics. Its metrics describe only the test split you actually train and report; no real-dataset score is claimed by this repository until you run it.
 
-A version mismatch is the most common reason the model fails to load.
+## 5. Start the offline demo
 
-## 5. Run the demo
+Copy `sign_model.keras`, `labels.json`, and `model_metadata.json` beside `app.py`. Install the same TensorFlow version shown in Colab, then:
 
-```
+```powershell
 python app.py
 ```
 
-Open http://127.0.0.1:5000 in Chrome or Edge. Use **Start camera** for a live signer or **Play a video** for a recording.
-Everything runs offline once set up, so venue Wi-Fi doesn't matter. Windows' built-in voices do the speaking.
+Open http://127.0.0.1:5000 in Chrome or Edge. Start the webcam or upload an isolated sign video. The UI shows the recognised vocabulary, transcription, candidate confidence, confidence margin, hand-frame count and inference latency. Speech uses the browser's installed English voice. After setup and model download, camera/video recognition and speech run locally without network access.
 
-Record a few demo videos of your best signer in advance; they're your backup if the live demo struggles with lighting at the venue.
+The app keeps the existing routes: `GET /`, `GET /stream`, `POST /api/camera`, `POST /api/video` (`video` multipart field), `POST /api/stop`, `POST /api/clear`, and `GET /api/state?since=<word id>`.
 
-## Tuning (top of app.py)
+## 6. Tests
 
-- `CONFIDENCE` (0.80): raise it if wrong words appear, lower it if correct signs are missed.
-- `STABLE_HITS` (3): how many predictions in a row must agree before a word is spoken.
-- `CAMERA_INDEX` (0): set to 1 if you use an external USB camera.
+Install test dependencies and run:
 
-## Experiments for the report
+```powershell
+pip install -r requirements-test.txt
+python -m pytest -q
+```
 
-The notebook already produces:
-1. Test accuracy and a confusion matrix (which signs get confused).
-2. Accuracy vs number of training clips per sign.
-3. LSTM (shape + movement) vs Random Forest (shape only).
+Tests use generated numerical samples and a mocked classifier; they do not claim real MediaPipe tracking or webcam validation. The Kaggle archive, a trained model, physical Windows webcam and venue lighting have not been tested in this workspace.
 
-Worth adding yourself:
-- Set `HOLDOUT_SIGNER` in the notebook to test on an unseen person. Compare with the random split.
-- Test the live system under bright vs dim light, or at 1 m vs 3 m, and record how many of 20 attempts were correct.
+## Pretrained model review
 
-## Known limits (say these openly; judges respect it)
+| Resource | What the published files describe | Decision |
+|---|---|---|
+| [AfriSign KSL baseline](https://huggingface.co/luciayen/afrisign-exp1-ksl-baseline) | Apache-2.0; custom PyTorch LandmarkTransformer, about 3.24M parameters, input `(batch,64,225)`, 4 glosses (father, hello, is, my). Its card describes 42 hand landmarks padded to 225 and reports 100% on a small 4-class task, explicitly cautioning against generalisation. The checkpoint is about 13 MB; no deployed inference provider or CPU timing is reported. | Useful research reference, but incompatible with this app's `(30,132)` Keras input and too few classes for the chosen demo. Not added to runtime. |
+| [KSL word-video multimodal experiments](https://huggingface.co/luciayen/ksl-word-video-multimodal) | CC BY-NC-SA 4.0; six PyTorch video/pose models and checkpoints, repository about 712 MB, 30 classes. E3 is described as a 2-layer BiLSTM over 64×225 landmarks; RGB MViT V2 Small has about 34.3M parameters and pose TransSLR about 8.7M. Reported held-out top-1: 54% RGB MViT and 30% pose TransSLR, despite validation scores of 58% and 73.7%. The model card does not provide a full per-checkpoint runtime/landmark-order/normalisation contract, and its latency figures do not establish this Windows laptop's CPU speed. | Valuable comparison, but weights, input pipelines and license do not suit the small offline Keras app. No PyTorch dependency or adapter added. |
+| [Ibrahim Shedoh KSL LSTM repository](https://github.com/ibrahim-shedo/kenya-sing-language-translator-using-LSTM-model-deep-learning-) | MIT-licensed repository; describes 30 signs and an LSTM input of 30×1662 MediaPipe Holistic values (hands, pose and face), stored as per-frame `.npy`; checkpoints are `.h5`. Its documented older `mp.solutions` pipeline differs from current MediaPipe Tasks and this project's 132-value hand representation. No reproducible held-out metrics, model size or CPU timing found in the repository README. | Source-code/architecture reference only. Its features and model cannot plug into this app without a new, consistent Holistic pipeline and re-training. |
 
-- Only the hands are tracked. KSL also uses facial expression and body position, which this system ignores.
-- It recognises single signs, not KSL grammar or full sentences.
-- Accuracy drops for signers who are not in the training data. More signers help most.
+External scores are reported by their authors and are not directly comparable: datasets, vocabulary, splits, input processing and hardware differ. The multimodal repository reports 30 classes and 1,487/300/450 train/test/validation samples, and its validation-to-test drop makes the test result more informative. Pretrained checkpoints are not described as trained by Sauti ya Mikono.
 
-Possible next steps: track face and pose too, speak each word in Kiswahili as well as English, run on a phone.
+## What to explain at the Science Congress
 
-## Troubleshooting
+1. Each unmirrored video frame goes through MediaPipe Tasks, which estimates 21 points per visible hand.
+2. The project measures points relative to the wrist and scales the hand shape, while keeping wrist position because sign location can carry meaning.
+3. Every isolated clip becomes 30 evenly spaced frames. This makes video speed and original frame rate less important while keeping the movement order.
+4. The LSTM reads the ordered sequence and outputs probabilities for the selected vocabulary, including `_idle` when that class has training examples.
+5. The app waits for repeated high-confidence predictions with a clear gap over the next class before speaking. A local negative-example class is important: a closed vocabulary cannot reliably reject every unsupported sign or ordinary movement without representative `_idle`/unknown data.
+6. Signer-independent testing asks whether the model works for a person it did not see in training. Accuracy on a random clip split can be too optimistic when a signer appears in both sets.
 
-- `module 'mediapipe' has no attribute 'solutions'`: you copied code from an old tutorial. This project uses the newer Tasks API and doesn't need `solutions`.
-- Camera shows nothing: close Zoom, Teams or the Camera app, which may be holding it, or try `CAMERA_INDEX = 1`.
-- No sound: check "Speak words aloud" is ticked and click somewhere on the page once; browsers block speech until you interact.
+## Known limits and troubleshooting
+
+- It recognises isolated words from the selected vocabulary; it does not translate KSL grammar or continuous sentences.
+- The current 132 features cover hands only. Face, body position and non-manual markers are not model inputs. The eKitabu videos are useful external data but may have one or few signers, classroom framing and a domain shift from a laptop webcam.
+- Confidence and top-two margin reduce ambiguous predictions, but are not a calibrated open-set detector. Collect varied `_idle` and unsupported-sign examples, inspect validation coverage, and tune thresholds before making accuracy claims.
+- If an external video has no detectable hands, inspect resolution, lighting and framing. If codecs fail to open, transcode a copy to MP4; never overwrite the source archive.
+- On Windows, close video-call apps if the camera is busy. Change `CAMERA_INDEX` in `app.py` for an external camera. Do not mirror frames before tracking; the app mirrors only the display.
+- If the model cannot load, install the exact TensorFlow version printed in the notebook. The app checks for 30×132 input and matching output labels and reports incompatibility clearly.
+- Keep downloaded videos, credentials, model files, cache and generated datasets out of Git. Check dataset license and participant privacy terms before showing or distributing clips.

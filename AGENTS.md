@@ -11,8 +11,9 @@ on a web page and speaks it aloud. The student is comfortable with Python. Code 
 
 ```
 collect.py  -> data/videos/<sign>/<signer>_<stamp>_<n>.mp4   (2-second clips, laptop webcam)
-extract.py  -> dataset.npz  (X: [N, 30, 132], y, signers, files, labels)
-train_colab.ipynb (Google Colab) -> sign_model.keras + labels.json
+import_dataset.py -> data/imported/videos + manifest.csv + summary.json (copied external videos)
+extract.py  -> dataset.npz  (X: [N, 30, 132], y, signers, files, splits, labels)
+train_colab.ipynb (Google Colab) -> sign_model.keras + labels.json + model_metadata.json
 app.py + templates/index.html -> Flask app at http://127.0.0.1:5000 (live camera or uploaded video)
 ```
 
@@ -20,8 +21,9 @@ app.py + templates/index.html -> Flask app at http://127.0.0.1:5000 (live camera
 |---|---|
 | `features.py` | Single source of truth for hand tracking and features. Imported by everything else. |
 | `collect.py` | OpenCV webcam recorder. Saves unmirrored frames; fps = frames / CLIP_SECONDS so durations are exact. |
-| `extract.py` | Runs MediaPipe over every clip, resamples each to 30 frames, writes `dataset.npz`. |
-| `train_colab.ipynb` | Keras LSTM training, augmentation, evaluation charts, two experiments (data size; LSTM vs Random Forest). |
+| `import_dataset.py` | Inspects a downloaded dataset, selects classes, checks decode failures and exact duplicates, stages copies, and records source/signer/split provenance. |
+| `extract.py` | Runs MediaPipe over videos, reuses per-file cached 30-frame features, writes `dataset.npz` with labels, signers and split metadata. |
+| `train_colab.ipynb` | Reproducible Keras LSTM training, signer/split leakage audit, class balance, augmentation, early stopping, metrics and Random Forest comparison. |
 | `app.py` | Flask server. Background `Engine` thread reads frames, tracks hands, runs `SignPredictor`, serves MJPEG at `/stream`. |
 | `templates/index.html` | Single-page UI. Polls `/api/state` every 250 ms, speaks new words with the browser's `speechSynthesis`. |
 
@@ -38,10 +40,11 @@ API routes: `GET /`, `GET /stream`, `POST /api/camera`, `POST /api/video` (multi
    "Left", slot 1 = "Right". Missing hand = zeros.
 3. **Never mirror frames before hand tracking.** Mirroring is for display only (after drawing).
    Handedness labels depend on this.
-4. **Time-based resampling.** Samples are 30 frames evenly spaced over CLIP_SECONDS (2.0 s),
-   chosen by timestamp, so frame rate doesn't matter. The live predictor uses the same
-   `resample_sequence` over the last 2 s of its buffer. Video files use media time
-   (frame_index / fps); the camera uses `time.monotonic()`.
+4. **Time-based resampling.** Live inference samples 30 frames over the most recent 2 seconds.
+   Imported isolated clips are time-normalised over their full media-time duration to handle
+   varied FPS and duration. Both use the same frame feature layout and shared resampling helpers.
+   Video files prefer media timestamps (frame_index / fps fallback); the camera uses
+   `time.monotonic()`.
 5. **Use the MediaPipe Tasks API** (`mediapipe.tasks.python.vision.HandLandmarker`, VIDEO mode).
    `mp.solutions` was removed in current MediaPipe (0.10.33); do not reintroduce it.
    `detect_for_video` timestamps must strictly increase; `HandTracker.process` enforces this, and
@@ -56,21 +59,23 @@ API routes: `GET /`, `GET /stream`, `POST /api/camera`, `POST /api/video` (multi
 ## Word-emission logic (`SignPredictor` in app.py)
 
 Predict every 0.15 s once 1.8 s of history exists. A word is emitted when the same non-idle label
-is predicted with confidence >= 0.80 three times in a row. After emitting, that word is "blocked"
-until a different confident label appears or hands leave the frame for 0.5 s, so holding a sign
-speaks it once. Tunables are constants at the top of `app.py`.
+is predicted at confidence >= 0.80 and a top-two probability margin >= 0.15 three times in a row.
+After emitting, that word is blocked until another confident label, hands leave for 0.5 s, or an
+uncertain transition lasts 0.6 s. This permits a deliberate repeat after a transition while a
+held sign speaks once. Thresholds are demo defaults, not a substitute for local validation or
+representative `_idle` examples. Diagnostics include candidate, confidence, margin, hands and
+inference latency.
 
 ## Status
 
-Tested in a Linux sandbox:
-- Notebook runs end to end on synthetic data (TF 2.22): training, charts, saving, both experiments.
-- Flask app with a mocked hand tracker: page renders, video upload, MJPEG stream, state polling.
-- `SignPredictor` emits each word once, and repeats it after a different sign.
-- Feature helpers (shapes, slot assignment, resampling).
+Automated tests use synthetic features and a mocked model for feature shape/normalisation,
+resampling, importer provenance/duplicates, cache reuse, prediction confidence/repeats, and Flask
+routes. They do not prove accuracy on real KSL videos.
 
-Not yet tested:
-- Real MediaPipe tracking (the hand model couldn't be downloaded in the sandbox).
-- Real webcam on Windows, the `collect.py` window, real recorded data, real accuracy.
+Not yet tested in this workspace:
+- Import/extraction against a downloaded eKitabu archive and actual class counts.
+- KSL model accuracy or the Colab notebook on the imported dataset.
+- Physical Windows webcam, real MediaPipe tracking under venue conditions.
 
 ## How to run
 
@@ -80,17 +85,40 @@ venv\Scripts\activate
 pip install -r requirements.txt
 pip install tensorflow==<version printed by Colab>
 python collect.py --sign hello --signer amina --count 40   # repeat per sign, include --sign _idle
-python extract.py
+python import_dataset.py --source data/downloads --out data/imported --max-signs 10
+python extract.py --data data/imported/videos --manifest data/imported/manifest.csv
 # train in Colab, copy sign_model.keras + labels.json here
 python app.py
 ```
 
+Automated tests (including notebook split logic) use the optional test requirements:
+
+```
+pip install -r requirements-test.txt
+python -m pytest -q
+```
+
 The first run downloads `hand_landmarker.task` (~8 MB) next to `features.py`.
+
+## External dataset and research models
+
+The primary external resource is the eKitabu KSL video dataset on Kaggle; use the Kaggle CLI or
+download/unzip manually, then pass the extracted directory to `import_dataset.py`. Inspect
+`summary.json` and `manifest.csv` before training. A third-party inventory reports 2,237 clips,
+30 gloss folders and official splits, but these counts were not verified from files in this repo.
+Check current Kaggle access and license terms before redistribution. Zenodo record 14974973 has
+restricted files and is optional. See README.md for exact commands, citations and model review.
+
+The listed AfriSign checkpoint is a custom PyTorch Transformer for 64×225 landmarks and four
+glosses; the multimodal repository contains large PyTorch RGB/pose models; neither is compatible
+with the 30×132 Keras app baseline. The Ibrahim Shedoh repository documents a 30×1662 Holistic
+LSTM using the older `mp.solutions` API. These are references only; no checkpoint is bundled or
+represented as trained by this project.
 
 ## Suggested next tasks (in priority order)
 
-1. Smoke-test the real pipeline on Windows: record 5 clips each of 2 signs + `_idle`, extract, train, run the app. Fix whatever breaks.
-2. Add a `tests/` folder with pytest tests for `features.py` and `SignPredictor` (mock the model and tracker; no webcam or network needed).
+1. Smoke-test the real pipeline on Windows with the downloaded eKitabu archive: inspect counts, choose a signer-safe vocabulary, extract, train, and test webcam inference.
+2. Add automated coverage for MediaPipe decode failures and imported-dataset official split edge cases.
 3. Add an optional live landmark overlay to `collect.py` so the signer can see tracking works while recording.
 4. Add a test-mode script that logs predictions per attempt, for the live lighting/distance experiments in the report.
 5. Optional Kiswahili output: a `translations.json` mapping labels to Kiswahili, with a UI toggle.
@@ -100,5 +128,5 @@ The first run downloads `hand_landmarker.task` (~8 MB) next to `features.py`.
 
 - Keep the file structure flat and simple; no frameworks beyond Flask, OpenCV, MediaPipe, NumPy and TensorFlow.
 - Comment the "why" in plain English a secondary-school student can follow.
-- Don't commit `data/`, `uploads/`, `venv/`, `dataset.npz`, `hand_landmarker.task` or model files.
+- Don't commit `data/`, `uploads/`, `venv/`, `dataset.npz`, `hand_landmarker.task`, Kaggle credentials or model files.
 - UI copy: sentence case, plain verbs, no all-caps labels.

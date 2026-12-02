@@ -24,6 +24,7 @@ SEQ_LEN = 30            # frames per sample the model sees
 CLIP_SECONDS = 2.0      # length of one sign recording (and of the live window)
 FEATS_PER_HAND = 66     # 21 points x 3 (shape) + wrist x,y (position) + 1 (hand present)
 NUM_FEATURES = FEATS_PER_HAND * 2
+FEATURE_VERSION = "hands-132-v2"  # bump when feature order or normalisation changes
 IDLE_LABEL = "_idle"    # folder name for "no sign / resting hands" clips
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
@@ -106,6 +107,9 @@ def hand_vector(pts):
     matter how far you stand from the camera. The wrist x,y is kept so the model
     still knows roughly WHERE the hand is (many KSL signs depend on location).
     """
+    pts = np.asarray(pts, dtype=np.float32)
+    if pts.shape != (21, 3) or not np.all(np.isfinite(pts)):
+        return np.zeros(FEATS_PER_HAND, dtype=np.float32)
     wrist = pts[0].copy()
     rel = pts - wrist
     scale = float(np.max(np.linalg.norm(rel[:, :2], axis=1)))
@@ -144,6 +148,12 @@ def resample_sequence(times, feats, t_end, window, seq_len=SEQ_LEN):
     """
     times = np.asarray(times, dtype=np.float64)
     feats = np.asarray(feats, dtype=np.float32)
+    if len(times) == 0 or len(feats) == 0:
+        raise ValueError("Cannot resample an empty sequence")
+    if len(times) != len(feats):
+        raise ValueError("Frame timestamps and features must have the same length")
+    if window <= 0 or seq_len < 1:
+        raise ValueError("window and seq_len must be positive")
     targets = np.linspace(t_end - window, t_end, seq_len)
     idx = np.searchsorted(times, targets)
     idx = np.clip(idx, 0, len(times) - 1)
@@ -151,6 +161,27 @@ def resample_sequence(times, feats, t_end, window, seq_len=SEQ_LEN):
     use_prev = np.abs(times[prev] - targets) < np.abs(times[idx] - targets)
     idx = np.where(use_prev, prev, idx)
     return feats[idx]
+
+
+def resample_video_sequence(times, feats, seq_len=SEQ_LEN):
+    """Resample one whole isolated video evenly, regardless of its FPS or length.
+
+    External datasets often have clips that are shorter or longer than the
+    project's two-second live window. Mapping the clip's full media-time span
+    to the same 30 steps preserves the complete sign movement and makes frame
+    rate/resolution irrelevant. Frame-level features still come from
+    ``frame_features`` above, the same function used by live inference.
+    """
+    times = np.asarray(times, dtype=np.float64)
+    feats = np.asarray(feats, dtype=np.float32)
+    if len(times) == 0 or len(feats) == 0:
+        raise ValueError("Cannot resample an empty video")
+    if len(times) != len(feats):
+        raise ValueError("Frame timestamps and features must have the same length")
+    if seq_len < 1:
+        raise ValueError("seq_len must be positive")
+    start, end = float(times[0]), float(times[-1])
+    return resample_sequence(times, feats, end, max(end - start, 1e-9), seq_len)
 
 
 def draw_hands(frame, hands, color=(108, 123, 15), joint=(61, 179, 242)):
