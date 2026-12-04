@@ -2,6 +2,8 @@
 
 Sauti ya Mikono is research by **Silvanus Owino** on offline-first recognition of isolated Kenyan Sign Language (KSL) signs from a webcam or video. MediaPipe tracks the hands, a Keras LSTM classifies the movement, and the local web page displays and speaks a stable prediction.
 
+See [FINDINGS.md](FINDINGS.md) for a concise report of the first real-data results and their limits.
+
 ```text
 webcam / video → MediaPipe Hands → 30 × 132 features → Keras LSTM → word → screen + browser voice
 ```
@@ -77,7 +79,7 @@ The Keras LSTM did **not** pass a useful-recognition bar: held-out accuracy 27.4
 
 The exported LSTM is 1,102,447 bytes (1.051 MiB). Warm model-only Kaggle CPU inference on one `(30,132)` sequence averaged 308.0 ms (median 305.1 ms, p95 332.2 ms); this excludes video decode, MediaPipe and Flask overhead and is too slow for the current 150 ms polling cadence. The downloaded bundle now supplies eight attributed held-out demo clips in `data/demo_clips/`. The local files decode as 1080p, 25 fps MOV videos.
 
-The actual `app.py` model loader, `SignPredictor`, and Flask `POST /api/demo` route were smoke-tested in Kaggle with each of these eight genuine held-out clips. All eight requests completed with HTTP 200 in 7.3–12.4 seconds. The strongest per-clip diagnostics were correct for only 3/8 clips, confidence ranged from 0.320 to 0.422, and no word was emitted (the app's speech gate is 0.80). This is an end-to-end cloud smoke test, not a new accuracy estimate; it agrees with the poor held-out evaluation. Local Windows Flask inference is still pending because the 350.8 MB TensorFlow wheel download timed out on this connection; the model files themselves are present.
+The actual `app.py` model loader, `SignPredictor`, and Flask `POST /api/demo` route were smoke-tested in Kaggle with each of these eight genuine held-out clips. All eight requests completed with HTTP 200 in 7.3–12.4 seconds. The strongest per-clip diagnostics were correct for only 3/8 clips, confidence ranged from 0.320 to 0.422, and no word was emitted (the app's speech gate is 0.80). This is an end-to-end cloud smoke test, not a new accuracy estimate; it agrees with the poor held-out evaluation. On 4 December 2026, a local Windows run loaded an Apple demo clip and displayed hand landmarks; its candidate was Apple at 16% confidence with a 1% gap and was correctly marked uncertain. This single observation confirms that the model-backed app ran locally, but it is not an accuracy estimate or a physical-webcam/venue test.
 
 | Held-out clip gloss | Strongest model candidate | Confidence |
 |---|---|---:|
@@ -121,7 +123,7 @@ Open `train_colab.ipynb` in Google Colab, upload `dataset.npz` if prompted, and 
 - reports per-class precision, recall and F1, macro F1, confusion matrix, training curves, and confidence-threshold coverage;
 - compares the temporal LSTM with a shape-only Random Forest.
 
-The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. The genuine eKitabu results above are poor; this exported LSTM must not be presented as validated recognition. The model bundle and demo clips are now present in this checkout. The real model and Flask route were exercised on Kaggle with all eight clips; TensorFlow 2.21.0 is still required to load the model locally. The 350.8 MB Windows wheel timed out during local installation, so local model-backed Flask inference remains pending.
+The notebook saves `sign_model.keras`, `labels.json`, `model_metadata.json`, `training_curves.png`, and `confusion_matrix.png`. The model metadata includes the feature contract, ordered vocabulary, TensorFlow version, source dataset, URL/license note, sample counts, signer IDs and held-out test metrics. The genuine eKitabu results above are poor; this exported LSTM must not be presented as validated recognition. The model bundle and demo clips are present in this checkout. The model-backed Flask app has run locally on Windows, but the physical webcam and venue lighting still need separate validation.
 
 ## 5. Start the offline demo
 
@@ -145,7 +147,7 @@ pip install -r requirements-test.txt
 python -m pytest -q
 ```
 
-The automated tests use synthetic feature arrays and a mocked classifier. The Kaggle run is a real archive/MediaPipe extraction and signer-held-out model evaluation. The eight bundled MOV files were opened and their first frames decoded with local OpenCV. The actual Flask model path was smoke-tested on Kaggle with all eight clips; the local Windows Flask app still needs TensorFlow 2.21.0, whose wheel download timed out in this environment. Physical Windows webcam/venue validation remains unperformed.
+The automated tests use synthetic feature arrays and a mocked classifier. The Kaggle run is a real archive/MediaPipe extraction and signer-held-out model evaluation. The eight bundled MOV files were opened and their first frames decoded with local OpenCV. The actual Flask model path was smoke-tested on Kaggle with all eight clips, and a local Windows Apple clip run confirmed that the model-backed app loads. Physical Windows webcam/venue validation remains unperformed.
 
 ## Pretrained model review
 

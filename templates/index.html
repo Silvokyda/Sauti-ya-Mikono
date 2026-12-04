@@ -48,6 +48,7 @@
     aspect-ratio: 16 / 9; display: grid; place-items: center;
   }
   .video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .clip-audio:not([hidden]) { display: block; width: min(28rem, 100%); margin-top: 0.75rem; }
 
   .controls { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; align-items: center; }
   button, .file-btn {
@@ -103,6 +104,7 @@
 <main>
   <section class="stage">
     <div class="video"><img src="/stream" alt="Camera or video with tracked hands"></div>
+    <audio class="clip-audio" id="clip-audio" controls hidden aria-label="Video clip audio"></audio>
     <div class="controls">
       <button class="primary" id="cam">Start camera</button>
       <label class="file-btn">Play a video<input type="file" id="file" accept="video/*"></label>
@@ -135,6 +137,30 @@ const $ = id => document.getElementById(id);
 const pretty = label => label.replace(/_/g, " ");
 let since = 0;
 let voice = null;
+let clipObjectUrl = null;
+
+function playClipAudio(src, isObjectUrl = false) {
+  const player = $("clip-audio");
+  player.pause();
+  if (clipObjectUrl) URL.revokeObjectURL(clipObjectUrl);
+  clipObjectUrl = isObjectUrl ? src : null;
+  player.src = src;
+  player.hidden = false;
+  player.load();
+  player.play().catch(() => {
+    $("status").textContent = "Clip audio is ready. Press play in the audio controls to hear it.";
+  });
+}
+
+function stopClipAudio() {
+  const player = $("clip-audio");
+  player.pause();
+  if (clipObjectUrl) URL.revokeObjectURL(clipObjectUrl);
+  clipObjectUrl = null;
+  player.removeAttribute("src");
+  player.load();
+  player.hidden = true;
+}
 
 function pickVoice() {
   const voices = speechSynthesis.getVoices();
@@ -167,8 +193,8 @@ async function post(url, body) {
   if (!r.ok) $("status").textContent = data.error || "Something went wrong.";
 }
 
-$("cam").onclick = () => { window.speechSynthesis?.cancel(); post("/api/camera"); };
-$("stop").onclick = () => post("/api/stop");
+$("cam").onclick = () => { stopClipAudio(); window.speechSynthesis?.cancel(); post("/api/camera"); };
+$("stop").onclick = () => { stopClipAudio(); post("/api/stop"); };
 $("clear").onclick = () => {
   post("/api/clear");
   $("transcript").textContent = "";
@@ -179,6 +205,7 @@ $("file").onchange = e => {
   if (!f) return;
   const fd = new FormData(); fd.append("video", f);
   $("status").textContent = "Loading " + f.name + "…";
+  playClipAudio(URL.createObjectURL(f), true);
   post("/api/video", fd);
   e.target.value = "";
 };
@@ -199,6 +226,7 @@ $("demo-play").onclick = async () => {
   const filename = $("demo-select").value;
   if (!filename) return;
   $("status").textContent = "Running the selected test clip through the model…";
+  playClipAudio("/api/demo-video/" + encodeURIComponent(filename));
   const response = await fetch("/api/demo", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({filename})

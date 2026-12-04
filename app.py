@@ -17,7 +17,7 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
 import cv2
 import numpy as np
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, send_file
 from werkzeug.utils import secure_filename
 
 from features import (CLIP_SECONDS, FEATURE_VERSION, IDLE_LABEL, SEQ_LEN, HandTracker, draw_hands,
@@ -35,7 +35,7 @@ MIN_MARGIN = 0.15     # top class must beat the runner-up by this much
 STABLE_HITS = 3       # ...this many predictions in a row before a word is accepted
 PREDICT_EVERY = 0.15  # seconds between predictions
 CAMERA_INDEX = 0
-STREAM_WIDTH = 960
+STREAM_WIDTH = 640  # Tracking and preview use a smaller frame to keep playback responsive.
 
 
 class SignPredictor:
@@ -241,16 +241,25 @@ class Engine:
                 ts_ms = int(t * 1000)
                 frame_i += 1
 
+            # Hand landmarks are reported in image-relative coordinates, so
+            # resizing without changing the aspect ratio keeps the feature
+            # layout the same while giving MediaPipe and JPEG encoding fewer
+            # pixels to process. This helps older or integrated-graphics laptops.
+            h, w = frame.shape[:2]
+            if w > STREAM_WIDTH:
+                frame = cv2.resize(
+                    frame,
+                    (STREAM_WIDTH, max(1, int(h * STREAM_WIDTH / w))),
+                    interpolation=cv2.INTER_AREA,
+                )
+
             hands = tracker.process(frame, ts_ms)
             word = self.predictor.update(t, frame_features(hands), bool(hands))
 
             draw_hands(frame, hands)
             if self.mode == "camera":
                 frame = cv2.flip(frame, 1)           # mirror like a selfie, display only
-            h, w = frame.shape[:2]
-            if w > STREAM_WIDTH:
-                frame = cv2.resize(frame, (STREAM_WIDTH, int(h * STREAM_WIDTH / w)))
-            jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes()
+            jpeg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
 
             with self.lock:
                 self.jpeg = jpeg
@@ -375,6 +384,17 @@ def play_demo():
         return jsonify(ok=False, error="That demonstration clip is not available."), 404
     ENGINE.request(("file", path))
     return jsonify(ok=True)
+
+
+@app.get("/api/demo-video/<path:filename>")
+def demo_video(filename):
+    """Serve an approved demo clip so the browser can play its audio track."""
+    path = os.path.realpath(os.path.join(DEMO_DIR, filename))
+    demo_root = os.path.realpath(DEMO_DIR) + os.sep
+    if (os.path.basename(filename) != filename or not path.startswith(demo_root) or not os.path.isfile(path)
+            or filename not in {item["filename"] for item in available_demos()}):
+        return jsonify(ok=False, error="That demonstration clip is not available."), 404
+    return send_file(path, conditional=True)
 
 
 @app.post("/api/stop")
